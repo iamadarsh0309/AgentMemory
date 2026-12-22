@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AgentMemory Lab</title>
+  <style>
+    :root { font: 16px/1.5 system-ui, sans-serif; color: #e9eef4; background: #101820; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    header { padding: 24px max(24px, calc((100vw - 1100px)/2)); border-bottom: 1px solid #32404d; }
+    h1 { margin: 0; font-size: 1.7rem; } h2 { font-size: 1.1rem; margin: 0 0 12px; }
+    p { color: #aab9c7; margin: 4px 0 0; }
+    main { max-width: 1100px; margin: auto; padding: 24px; display: grid; grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr); gap: 20px; }
+    .card { background: #1b2834; border: 1px solid #344554; border-radius: 12px; padding: 18px; }
+    .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-bottom: 16px; }
+    label { display: flex; flex-direction: column; gap: 5px; font-size: .85rem; color: #b8c7d4; }
+    select, input, button { font: inherit; border-radius: 7px; padding: 9px 11px; }
+    select, input { background: #0f1b25; border: 1px solid #486071; color: #f2f6f9; }
+    input[type=number] { width: 82px; }
+    button { border: 0; background: #46c7a1; color: #09231d; font-weight: 700; cursor: pointer; }
+    button:disabled { opacity: .5; cursor: wait; }
+    #chat { min-height: 360px; max-height: 55vh; overflow: auto; display: flex; flex-direction: column; gap: 12px; padding: 12px 0; }
+    .bubble { max-width: 88%; white-space: pre-wrap; padding: 11px 14px; border-radius: 12px; }
+    .user { align-self: end; background: #295275; } .assistant { align-self: start; background: #2d3c47; }
+    .meta { font-size: .78rem; color: #9cb4c3; margin-top: 6px; }
+    form { display: flex; gap: 8px; } form input { flex: 1; min-width: 0; }
+    ol { padding-left: 23px; overflow-wrap: anywhere; } li { margin-bottom: 9px; }
+    #status { min-height: 1.5em; color: #f6c47e; }
+    .hint { font-size: .9rem; }
+    @media (max-width: 760px) { main { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header><h1>AgentMemory Lab</h1><p>Compare a bounded conversation window with searchable, durable user memories.</p></header>
+  <main>
+    <section class="card">
+      <div class="controls">
+        <label>Model <select id="model"></select></label>
+        <label>Memory mode <select id="mode"><option value="stm">Short term only</option><option value="ltm">Long term retrieval</option></select></label>
+        <label>Recent turns <input id="turns" type="number" min="0" max="30" value="3"></label>
+        <button id="new">New chat</button>
+      </div>
+      <div id="chat" aria-live="polite"></div>
+      <form id="form"><input id="message" placeholder="Tell the agent a fact or ask a question" autocomplete="off" required><button id="send">Send</button></form>
+      <div id="status" role="status"></div>
+    </section>
+    <aside class="card">
+      <h2>Memory inspector</h2>
+      <p class="hint">Every exchange is saved as an episode with your message, the reply, and a timestamp. Long term mode retrieves earlier episodes by searching your messages. Short term mode only sees the selected recent turns.</p>
+      <h2 style="margin-top:24px">Retrieved this turn</h2><ol id="retrieved"></ol>
+      <h2 style="margin-top:24px">Stored episodes</h2><ol id="memories"></ol>
+    </aside>
+  </main>
+  <script>
+    const $ = id => document.getElementById(id);
+    let session = null;
+    async function api(path, data) {
+      const response = await fetch(path, data ? {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)} : {});
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Request failed');
+      return result;
+    }
+    function items(id, entries, field='content') {
+      $(id).replaceChildren(...entries.map(entry => {
+        const li = document.createElement('li'); li.textContent = typeof entry === 'string' ? entry : entry[field]; return li;
+      }));
+    }
+    function bubble(text, role, meta='') {
+      const node = document.createElement('div'); node.className = 'bubble ' + role; node.textContent = text;
+      if (meta) { const small = document.createElement('div'); small.className = 'meta'; small.textContent = meta; node.appendChild(small); }
+      $('chat').appendChild(node); $('chat').scrollTop = $('chat').scrollHeight;
+    }
+    function showEpisodes(episodes) {
+      items('memories', episodes.map(e => `${e.created_at} UTC · You: ${e.content}${e.assistant_content ? ' · Agent: ' + e.assistant_content : ''}`));
+    }
+    async function newChat() {
+      session = (await api('/api/new', {})).session;
+      localStorage.setItem('agentmemory-session', session);
+      $('chat').replaceChildren(); items('retrieved', []); items('memories', []);
+      $('status').textContent = 'New session ready.';
+    }
+    $('new').onclick = newChat;
+    $('form').onsubmit = async event => {
+      event.preventDefault();
+      const message = $('message').value.trim(); if (!message) return;
+      $('send').disabled = true; $('status').textContent = 'Waiting for Ollama…';
+      try {
+        const result = await api('/api/chat', {session, message, model:$('model').value, mode:$('mode').value, history_turns:Number($('turns').value)});
+        bubble(message, 'user');
+        bubble(result.answer, 'assistant', `${result.prompt_tokens ?? '?'} prompt tokens · ${result.completion_tokens ?? '?'} response tokens · ${(result.duration_ns / 1e9).toFixed(1)}s`);
+        items('retrieved', result.retrieved); showEpisodes(result.memories);
+        $('message').value = ''; $('status').textContent = '';
+      } catch (error) { $('status').textContent = error.message; }
+      finally { $('send').disabled = false; $('message').focus(); }
+    };
+    (async () => {
+      try {
+        const {models} = await api('/api/models');
+        $('model').replaceChildren(...models.map(name => { const option = document.createElement('option'); option.value = option.textContent = name; return option; }));
+        if (!models.length) $('status').textContent = 'No Ollama models found. Start Ollama first.';
+        const saved = localStorage.getItem('agentmemory-session');
+        if (saved) {
+          try {
+            const prior = await api('/api/session?session=' + encodeURIComponent(saved));
+            session = saved;
+            for (const message of prior.history) bubble(message.content, message.role);
+            showEpisodes(prior.memories);
+            $('status').textContent = 'Previous session restored.';
+          } catch { await newChat(); }
+        } else await newChat();
+      } catch (error) { $('status').textContent = error.message; }
+    })();
+  </script>
+</body>
+</html>
