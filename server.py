@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from agent_memory import MemoryAgent, MemoryStore, available_models
+from skill_memory import list_skills
 
 
 ROOT = Path(__file__).resolve().parent
@@ -35,6 +36,8 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
         elif url.path == "/api/models":
             self.send_json({"models": available_models()})
+        elif url.path == "/api/skills":
+            self.send_json({"skills": list_skills()})
         elif url.path == "/api/memories":
             session = parse_qs(url.query).get("session", [""])[0]
             self.send_json({"memories": STORE.list(session)})
@@ -70,7 +73,8 @@ class Handler(BaseHTTPRequestHandler):
                 turns = int(data.get("history_turns", 3))
                 if not 0 <= turns <= 30:
                     raise ValueError("History turns must be between 0 and 30")
-                agent = MemoryAgent(STORE, model, str(data["mode"]), turns)
+                agent = MemoryAgent(STORE, model, str(data["mode"]), turns,
+                                    skills_enabled=bool(data.get("skills_enabled", False)))
                 result = agent.respond(session, STORE.history(session), question)
                 self.send_json({**result, "memories": STORE.list(session)})
             else:

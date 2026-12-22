@@ -1,0 +1,6 @@
+{
+  "name": "Incident triage",
+  "description": "Apply a consistent first-response checklist to an incident report.",
+  "triggers": ["incident", "outage"],
+  "instructions": "When the user reports an incident, fill this exact four-line template. Keep each item on its own line, with no extra punctuation after the title:\nINCIDENT TRIAGE\nImpact: <affected users or Unknown>\nFirst check: <one immediate verification step>\nNext update: <what to communicate or Unknown>\nDo not claim an action was completed. Use only details supplied by the user."
+}

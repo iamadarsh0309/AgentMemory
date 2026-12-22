@@ -10,6 +10,8 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
+from skill_memory import select_skill
+
 
 SYSTEM = (
     "You are a careful assistant in a memory experiment. If the user shares a fact, "
@@ -143,6 +145,7 @@ class MemoryAgent:
     mode: str = "stm"
     history_turns: int = 3
     base_url: str = "http://127.0.0.1:11434"
+    skills_enabled: bool = False
 
     def respond(self, session_id: str, history: list[dict], question: str) -> dict:
         if self.mode not in ("stm", "ltm"):
@@ -150,6 +153,9 @@ class MemoryAgent:
         # Agent action 1: search durable memory before answering. STM never sees it.
         retrieved = self.store.search(session_id, question) if self.mode == "ltm" else []
         messages = [{"role": "system", "content": SYSTEM}]
+        skill = select_skill(question) if self.skills_enabled else None
+        if skill:
+            messages.append({"role": "system", "content": "Active procedural skill: " + skill["instructions"]})
         if retrieved:
             evidence = "\n".join(f"[{m['id']}] {m['content']}" for m in retrieved)
             messages.append({"role": "system", "content": "Relevant earlier user messages:\n" + evidence})
@@ -161,7 +167,7 @@ class MemoryAgent:
         # Agent action 2: persist the full episode after answering. Retrieval
         # indexes only the user's words; the model's answer is not a fact source.
         self.store.save(session_id, question, result["answer"])
-        return {**result, "retrieved": retrieved, "message_count": len(messages)}
+        return {**result, "retrieved": retrieved, "skill": skill, "message_count": len(messages)}
 
 
 def available_models(base_url: str = "http://127.0.0.1:11434") -> list[str]:

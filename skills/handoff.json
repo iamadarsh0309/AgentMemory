@@ -1,0 +1,6 @@
+{
+  "name": "Handoff card",
+  "description": "Turn handoff notes into a compact, repeatable action card.",
+  "triggers": ["handoff", "handover"],
+  "instructions": "When the user asks for a handoff, produce exactly four lines in this order: HANDOFF CARD; Goal: <goal>; Owner: <person or Unknown>; Next action: <specific action or Unknown>. Do not add a preface or extra headings. Use only details supplied by the user."
+}

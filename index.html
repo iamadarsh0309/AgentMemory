@@ -39,6 +39,7 @@
         <label>Model <select id="model"></select></label>
         <label>Memory mode <select id="mode"><option value="stm">Short term only</option><option value="ltm">Long term retrieval</option></select></label>
         <label>Recent turns <input id="turns" type="number" min="0" max="30" value="3"></label>
+        <label>Procedural memory <select id="skills-enabled"><option value="off">Skills off</option><option value="on">Skills on</option></select></label>
         <button id="new">New chat</button>
       </div>
       <div id="chat" aria-live="polite"></div>
@@ -50,6 +51,8 @@
       <p class="hint">Every exchange is saved as an episode with your message, the reply, and a timestamp. Long term mode retrieves earlier episodes by searching your messages. Short term mode only sees the selected recent turns.</p>
       <h2 style="margin-top:24px">Retrieved this turn</h2><ol id="retrieved"></ol>
       <h2 style="margin-top:24px">Stored episodes</h2><ol id="memories"></ol>
+      <h2 style="margin-top:24px">Skill used this turn</h2><div id="active-skill" class="hint">None</div>
+      <h2 style="margin-top:24px">Available skills</h2><ol id="skills"></ol>
     </aside>
   </main>
   <script>
@@ -77,7 +80,7 @@
     async function newChat() {
       session = (await api('/api/new', {})).session;
       localStorage.setItem('agentmemory-session', session);
-      $('chat').replaceChildren(); items('retrieved', []); items('memories', []);
+      $('chat').replaceChildren(); items('retrieved', []); items('memories', []); $('active-skill').textContent = 'None';
       $('status').textContent = 'New session ready.';
     }
     $('new').onclick = newChat;
@@ -86,10 +89,11 @@
       const message = $('message').value.trim(); if (!message) return;
       $('send').disabled = true; $('status').textContent = 'Waiting for Ollama…';
       try {
-        const result = await api('/api/chat', {session, message, model:$('model').value, mode:$('mode').value, history_turns:Number($('turns').value)});
+        const result = await api('/api/chat', {session, message, model:$('model').value, mode:$('mode').value, history_turns:Number($('turns').value), skills_enabled:$('skills-enabled').value === 'on'});
         bubble(message, 'user');
         bubble(result.answer, 'assistant', `${result.prompt_tokens ?? '?'} prompt tokens · ${result.completion_tokens ?? '?'} response tokens · ${(result.duration_ns / 1e9).toFixed(1)}s`);
         items('retrieved', result.retrieved); showEpisodes(result.memories);
+        $('active-skill').textContent = result.skill ? `${result.skill.name}: ${result.skill.instructions}` : 'None';
         $('message').value = ''; $('status').textContent = '';
       } catch (error) { $('status').textContent = error.message; }
       finally { $('send').disabled = false; $('message').focus(); }
@@ -97,6 +101,8 @@
     (async () => {
       try {
         const {models} = await api('/api/models');
+        const {skills} = await api('/api/skills');
+        items('skills', skills.map(s => `${s.name} — ${s.description}`));
         $('model').replaceChildren(...models.map(name => { const option = document.createElement('option'); option.value = option.textContent = name; return option; }));
         if (!models.length) $('status').textContent = 'No Ollama models found. Start Ollama first.';
         const saved = localStorage.getItem('agentmemory-session');
